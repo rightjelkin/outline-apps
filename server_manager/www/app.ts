@@ -12,20 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {CustomError} from '@outline/infrastructure/custom_error';
 import * as path_api from '@outline/infrastructure/path_api';
 import {sleep} from '@outline/infrastructure/sleep';
 import * as Sentry from '@sentry/electron/renderer';
 import * as semver from 'semver';
 
 import {DisplayDataAmount, displayDataAmountToBytes} from './data_formatting';
-import {filterOptions, getShortName} from './location_formatting';
+import {filterOptions, getShortName, sortOptions} from './location_formatting';
 import {parseManualServerConfig} from './management_urls';
 import type {AppRoot, ServerListEntry} from './ui_components/app-root';
 import {FeedbackDetail} from './ui_components/outline-feedback-dialog';
 import type {ServerView} from './ui_components/outline-server-view';
 import * as digitalocean_api from '../cloud/digitalocean_api';
 import {HttpError} from '../cloud/gcp_api';
+import {redactManagerUrl} from '../electron/util';
 import * as accounts from '../model/accounts';
 import * as digitalocean from '../model/digitalocean';
 import * as gcp from '../model/gcp';
@@ -53,10 +53,22 @@ export const LAST_DISPLAYED_SERVER_STORAGE_KEY = 'lastDisplayedServer';
 //               (uses `@sentry/browser`).
 // For all other Sentry config see the main process.
 Sentry.init({
-  beforeBreadcrumb:
-    typeof redactSentryBreadcrumbUrl === 'function'
-      ? redactSentryBreadcrumbUrl
-      : null,
+  // Redact PII from the renderer process requests.
+  beforeBreadcrumb: (breadcrumb: Sentry.Breadcrumb) => {
+    if (
+      breadcrumb.category === 'fetch' &&
+      breadcrumb.data &&
+      breadcrumb.data.url
+    ) {
+      try {
+        breadcrumb.data.url = `(redacted)/${redactManagerUrl(breadcrumb.data.url)}`;
+      } catch {
+        // NOTE: cannot log this failure to console if console breadcrumbs are enabled
+        breadcrumb.data.url = '(error redacting)';
+      }
+    }
+    return breadcrumb;
+  },
 });
 
 function displayDataAmountToDataLimit(
@@ -135,13 +147,6 @@ function isManualServer(
   testServer: server_model.Server
 ): testServer is server_model.ManualServer {
   return !!(testServer as server_model.ManualServer).forget;
-}
-
-// Error thrown when a shadowbox server cannot be reached (e.g. due to Firewall)
-class UnreachableServerError extends CustomError {
-  constructor(message?: string) {
-    super(message);
-  }
 }
 
 export class App {
@@ -286,7 +291,7 @@ export class App {
       let isValid = true;
       try {
         parseManualServerConfig(event.detail.userInput);
-      } catch (e) {
+      } catch {
         isValid = false;
       }
       const manualServerEntryEl = appRoot.getManualServerEntry();
@@ -302,26 +307,10 @@ export class App {
           manualServerEntryEl.clear();
         })
         .catch((e: Error) => {
-          // Remove the progress indicator.
+          // Should not happen: the UI validates the config before enabling DONE.
+          // Just ensure the progress indicator is removed.
           manualServerEntryEl.showConnection = false;
-          // Display either error dialog or feedback depending on error type.
-          if (e instanceof UnreachableServerError) {
-            const errorTitle = appRoot.localize(
-              'error-server-unreachable-title'
-            );
-            const errorMessage = appRoot.localize('error-server-unreachable');
-            this.appRoot.showManualServerError(errorTitle, errorMessage);
-          } else {
-            // TODO(alalama): with UI validation, this code path never gets executed. Remove?
-            let errorMessage = '';
-            if (e.message) {
-              errorMessage += `${e.message}\n`;
-            }
-            if (userInput) {
-              errorMessage += userInput;
-            }
-            appRoot.openManualInstallFeedback(errorMessage);
-          }
+          console.error('Failed to add manual server:', e);
         });
     });
 
@@ -336,9 +325,9 @@ export class App {
     appRoot.addEventListener('SubmitFeedback', (event: CustomEvent) => {
       const detail: FeedbackDetail = event.detail;
       try {
-        Sentry.captureEvent({
+        Sentry.captureFeedback({
           message: detail.userFeedback,
-          user: {email: detail.userEmail},
+          email: detail.userEmail,
           tags: {
             category: detail.feedbackCategory,
             cloudProvider: detail.cloudProvider,
@@ -567,6 +556,10 @@ export class App {
             this.appRoot.localize('error-server-creation')
           );
         }
+      } else {
+        // Show a connecting state while the (possibly slow) health check
+        // below runs, instead of an empty management view.
+        await this.setServerConnectingView(server);
       }
       await this.updateServerView(server);
       // This has to run after updateServerView because it depends on the isHealthy() call.
@@ -849,7 +842,11 @@ export class App {
       const map = await this.digitalOceanRetry(() => {
         return this.digitalOceanAccount.listLocations();
       });
-      regionPicker.options = filterOptions(map);
+      regionPicker.options = sortOptions(
+        filterOptions(map),
+        this.appRoot.localize as (id: string) => string,
+        this.appRoot.language
+      );
     } catch (e) {
       console.error(`Failed to get list of available regions: ${e}`);
       this.appRoot.showError(this.appRoot.localize('error-do-regions'));
@@ -976,8 +973,17 @@ export class App {
     const serverView = await this.appRoot.getServerView(serverId);
     serverView.selectedPage = 'unreachableView';
     serverView.retryDisplayingServer = async () => {
+      // Show the connecting state again while the check runs.
+      await this.setServerConnectingView(server);
       await this.updateServerView(server);
     };
+  }
+
+  private async setServerConnectingView(
+    server: server_model.Server
+  ): Promise<void> {
+    const serverView = await this.appRoot.getServerView(server.getId());
+    serverView.selectedPage = 'connectingView';
   }
 
   private async setServerProgressView(
@@ -1413,8 +1419,11 @@ export class App {
     }
   }
 
-  // Returns promise which fulfills when the server is created successfully,
+  // Returns promise which fulfills when the server is added successfully,
   // or rejects with an error message that can be displayed to the user.
+  // The server is added and displayed without waiting for a health check:
+  // the server view performs its own check and shows the unreachable state
+  // (with retry and remove options) if the server can't be reached.
   public async createManualServer(userInput: string): Promise<void> {
     let serverConfig: server_model.ManualServerConfig;
     try {
@@ -1439,15 +1448,8 @@ export class App {
     }
     const manualServer =
       await this.manualServerRepository.addServer(serverConfig);
-    if (await manualServer.isHealthy()) {
-      this.addServer(null, manualServer);
-      this.showServer(manualServer);
-    } else {
-      // Remove inaccessible manual server from local storage if it was just created.
-      manualServer.forget();
-      console.error('Manual server installed but unreachable.');
-      throw new UnreachableServerError();
-    }
+    this.addServer(null, manualServer);
+    this.showServer(manualServer);
   }
 
   private async removeAccessKey(accessKeyId: string) {
@@ -1601,7 +1603,7 @@ export class App {
       await this.appRoot.setLanguage(languageCode, languageDir);
       document.documentElement.setAttribute('dir', languageDir);
       window.localStorage.setItem('overrideLanguage', languageCode);
-    } catch (error) {
+    } catch {
       this.appRoot.showError(this.appRoot.localize('error-unexpected'));
     }
   }

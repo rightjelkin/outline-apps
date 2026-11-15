@@ -41,6 +41,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -75,6 +76,8 @@ public class VpnTunnelService extends VpnService {
   private static final String TUNNEL_SERVER_NAME = "serverName";
 
   public static final String STATUS_BROADCAST_KEY = "onStatusChange";
+  public static final String START_LAST_TUNNEL_EXTRA = "startLastTunnel";
+  public static final String STOP_ACTIVE_TUNNEL_EXTRA = "stopActiveTunnel";
 
   public enum TunnelStatus {
     INVALID(-1), // Internal use only.
@@ -173,6 +176,17 @@ public class VpnTunnelService extends VpnService {
     LOG.info(String.format(Locale.ROOT, "Starting VPN service: %s", intent));
     int superOnStartReturnValue = super.onStartCommand(intent, flags, startId);
     if (intent != null) {
+      if (intent.getBooleanExtra(STOP_ACTIVE_TUNNEL_EXTRA, false)) {
+        broadcastVpnConnectivityChange(TunnelStatus.DISCONNECTED);
+        tearDownActiveTunnel();
+        stopSelf();
+        return START_NOT_STICKY;
+      }
+      if (intent.getBooleanExtra(START_LAST_TUNNEL_EXTRA, false)) {
+        startLastSuccessfulTunnel();
+        QuickSettingsTileService.requestTileUpdate(this);
+        return superOnStartReturnValue;
+      }
       // VpnServiceStarter puts AUTOSTART_EXTRA in the intent when the service starts automatically.
       boolean startedByVpnStarter =
           intent.getBooleanExtra(VpnServiceStarter.AUTOSTART_EXTRA, false);
@@ -194,6 +208,7 @@ public class VpnTunnelService extends VpnService {
   @Override
   public void onDestroy() {
     LOG.info("Destroying VPN service.");
+    broadcastVpnConnectivityChange(TunnelStatus.DISCONNECTED);
     tearDownActiveTunnel();
   }
 
@@ -250,7 +265,7 @@ public class VpnTunnelService extends VpnService {
       // Only establish the VPN if this is not a tunnel restart.
       try {
         // A "fake" local DNS resolver. Outline will intercept the real resolver at this address.
-        // Must align with: client/go/outline/config/outline_dns_intercept.go
+        // Must align with: client/go/outline/configregistry/outline_dns_intercept.go
         String dnsResolver = "169.254.113.53";
         VpnService.Builder builder =
                 new VpnService.Builder()
@@ -341,6 +356,7 @@ public class VpnTunnelService extends VpnService {
           Platerrors.InternalError,
           "VPN profile is not active"));
     }
+    broadcastVpnConnectivityChange(TunnelStatus.DISCONNECTED);
     tearDownActiveTunnel();
     return null;
   }
@@ -363,9 +379,6 @@ public class VpnTunnelService extends VpnService {
       // Ignore, monitor not installed if the connectivity checks failed.
     }
 
-    // Stop traffic exchange with remote.
-    this.stopRemoteDevice();
-
     // Restore routing.
     if (this.tunFd != null) {
       try {
@@ -378,11 +391,16 @@ public class VpnTunnelService extends VpnService {
       }
     }
 
+    // Stop traffic exchange with remote after closing the TUN device, so the relay unblocks
+    // promptly and Android can tear down the VPN network.
+    this.stopRemoteDevice();
+
     // Clear VPN notification.
     stopForeground();
 
     // Save state indicating it's disconnected.
     this.tunnelStore.setTunnelStatus(TunnelStatus.DISCONNECTED);
+    QuickSettingsTileService.requestTileUpdate(this);
 
     // Clear config that is no longer needed.
     this.tunnelConfig = null;
@@ -593,7 +611,12 @@ public class VpnTunnelService extends VpnService {
 
   /* Broadcast change in the VPN connectivity. */
   private void broadcastVpnConnectivityChange(TunnelStatus status) {
-    if (tunnelConfig == null) {
+    this.tunnelStore.setTunnelStatus(status);
+    QuickSettingsTileService.requestTileUpdate(this);
+    // Capture tunnelConfig into a local variable to avoid a TOCTOU race: another thread (e.g.
+    // tearDownActiveTunnel) can set the field to null between the null-check and the read below.
+    final TunnelConfig config = this.tunnelConfig;
+    if (config == null) {
       LOG.warning("Tunnel disconnected, not sending VPN connectivity broadcast");
       return;
     }
@@ -602,7 +625,7 @@ public class VpnTunnelService extends VpnService {
     // We must explicitly set the package for security reasons: https://developer.android.com/about/versions/14/behavior-changes-14#security
     statusChange.setPackage(this.getPackageName());
     statusChange.putExtra(MessageData.PAYLOAD.value, status.value);
-    statusChange.putExtra(MessageData.TUNNEL_ID.value, tunnelConfig.id);
+    statusChange.putExtra(MessageData.TUNNEL_ID.value, config.id);
     sendBroadcast(statusChange);
   }
 
@@ -611,13 +634,25 @@ public class VpnTunnelService extends VpnService {
   private void startLastSuccessfulTunnel() {
     LOG.info("Received an auto-connect request, loading last successful tunnel.");
     JSONObject tunnel = tunnelStore.load();
+
+    // Retrieve the server name early so we can pass it to startForegroundWithNotification.
+    // Fall back to an empty string when no tunnel is stored.
+    String serverName = tunnel != null ? tunnel.optString(TUNNEL_SERVER_NAME, "") : "";
+
+    // Always call startForeground before any early return. Android 8+ requires that a service
+    // started via startForegroundService() calls startForeground() within 5 seconds, regardless
+    // of the code path taken. Requires android.permission.FOREGROUND_SERVICE since Android P.
+    startForegroundWithNotification(serverName);
+
     if (tunnel == null) {
       LOG.info("Last successful tunnel not found. User not connected at shutdown/install.");
+      abortAutoConnect();
       return;
     }
     if (VpnTunnelService.prepare(VpnTunnelService.this) != null) {
       // We cannot prepare the VPN when running as a background service, as it requires UI.
       LOG.warning("VPN not prepared, aborting auto-connect.");
+      abortAutoConnect();
       return;
     }
     try {
@@ -626,13 +661,29 @@ public class VpnTunnelService extends VpnService {
       tunnelConfig.name = tunnel.getString(TUNNEL_SERVER_NAME);
       tunnelConfig.transportConfig = tunnel.getString(TUNNEL_CONFIG_KEY);
 
-      // Start the service in the foreground as per Android 8+ background service execution limits.
-      // Requires android.permission.FOREGROUND_SERVICE since Android P.
-      startForegroundWithNotification(tunnelConfig.name);
       startTunnel(tunnelConfig, true);
     } catch (Exception e) {
       LOG.log(Level.SEVERE, "Failed to retrieve JSON tunnel data", e);
+      abortAutoConnect();
     }
+  }
+
+  /**
+   * Cleans up after a failed auto-connect attempt: marks the tunnel as disconnected, refreshes the
+   * Quick Settings tile, removes the foreground notification, and stops the service.
+   *
+   * <p>Centralising these steps avoids repeating the same lifecycle transition in every early-exit
+   * path of {@link #startLastSuccessfulTunnel()}.
+   *
+   * <p>Note: {@link #stopForeground(boolean)} must be called explicitly because {@link #stopSelf()}
+   * alone does not dismiss the notification while the service remains bound (e.g. via
+   * BIND_AUTO_CREATE from the app or crash-recovery rebind).
+   */
+  private void abortAutoConnect() {
+    tunnelStore.setTunnelStatus(TunnelStatus.DISCONNECTED);
+    QuickSettingsTileService.requestTileUpdate(this);
+    stopForeground(true);
+    stopSelf();
   }
 
   private void storeActiveTunnel(@NonNull final TunnelConfig config) {
@@ -645,7 +696,7 @@ public class VpnTunnelService extends VpnService {
     } catch (JSONException e) {
       LOG.log(Level.SEVERE, "Failed to store JSON tunnel data", e);
     }
-    tunnelStore.setTunnelStatus(TunnelStatus.CONNECTED);
+    broadcastVpnConnectivityChange(TunnelStatus.CONNECTED);
   }
 
   // Error reporting
@@ -700,9 +751,21 @@ public class VpnTunnelService extends VpnService {
   /** Returns a notification builder with the provided server name. */
   @NonNull
   private Notification.Builder getNotificationBuilder(final String serverName) throws Exception {
-    Intent launchIntent = new Intent(this, getPackageMainActivityClass());
-    PendingIntent mainActivityIntent =
-        PendingIntent.getActivity(this, 0, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT);
+    // HACK: tapping the notification opens whatever the host app's launcher activity is, because
+    // this library has no way to know the app's activity class. The Cordova and Capacitor apps
+    // name it differently (org.outline.android.client.MainActivity vs.
+    // org.outline.client.MainActivity), and the app cannot hand it to the service either: the
+    // service also runs without the app, when started at boot, by always-on VPN, or from the
+    // Quick Settings tile. Resolving the launcher activity through the PackageManager works for
+    // both apps, but it only holds as long as the activity the notification should open is the
+    // app's launcher activity.
+    // TODO: once the Cordova app is deleted, drop this and open org.outline.client.MainActivity
+    // directly.
+    Intent launchIntent = Objects.requireNonNull(
+        getPackageManager().getLaunchIntentForPackage(getPackageName()),
+        "no launcher activity");
+    PendingIntent mainActivityIntent = PendingIntent.getActivity(
+        this, 0, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
     Notification.Builder builder;
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -732,17 +795,6 @@ public class VpnTunnelService extends VpnService {
   private void stopForeground() {
     stopForeground(true /* remove notification */);
     notificationBuilder = null;
-  }
-
-  /** Retrieves the MainActivity class from the application package. */
-  @NonNull
-  private Class<?> getPackageMainActivityClass() throws Exception {
-    try {
-      return Class.forName(getPackageName() + ".MainActivity");
-    } catch (Exception e) {
-      LOG.warning("Failed to find MainActivity class for package");
-      throw e;
-    }
   }
 
   /** Retrieves the ID for a resource. This is equivalent to using the generated R class. */

@@ -36,7 +36,6 @@ export const TS_LOADER = {
 };
 
 export const baseConfig = {
-  devtool: 'inline-source-map',
   resolve: {
     extensions: ['.ts', '.js', '.mts', '.mjs'],
     fallback: {url: require.resolve('url/')},
@@ -91,12 +90,8 @@ export const browserConfig = {
     ],
   },
   plugins: [
-    new CopyPlugin(
-      [
-        {from: 'assets', to: 'assets'},
-        {from: 'messages', to: 'messages'},
-      ],
-      {context: __dirname}
-    ),
+    new CopyPlugin({
+      patterns: [{from: 'messages', to: 'messages', context: __dirname}],
+    }),
   ],
 };

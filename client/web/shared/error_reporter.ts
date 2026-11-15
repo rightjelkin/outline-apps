@@ -13,43 +13,49 @@
 // limitations under the License.
 
 import * as Sentry from '@sentry/browser';
-import {Integration as SentryIntegration} from '@sentry/types';
+import type {Integration} from '@sentry/core';
 
 export type Tags = {[id: string]: string | boolean | number};
 
 export interface OutlineErrorReporter {
-  report(userFeedback: string, feedbackCategory: string, userEmail?: string, tags?: Tags): Promise<void>;
+  sendFeedback(
+    message: string,
+    feedbackCategory: string,
+    userEmail?: string,
+    tags?: Tags
+  ): Promise<string>;
 }
 
 export class SentryErrorReporter implements OutlineErrorReporter {
-  constructor(appVersion: string, dsn: string, private tags: Tags) {
+  constructor(
+    appVersion: string,
+    dsn: string,
+    private tags: Tags
+  ) {
     if (dsn) {
-      Sentry.init({dsn, release: appVersion, integrations: getSentryBrowserIntegrations});
+      Sentry.init({
+        dsn,
+        release: appVersion,
+        integrations: getSentryBrowserIntegrations,
+      });
     }
     this.setUpUnhandledRejectionListener();
   }
 
-  async report(userFeedback: string, feedbackCategory: string, userEmail?: string, tags?: Tags): Promise<void> {
+  async sendFeedback(
+    message: string,
+    feedbackCategory: string,
+    userEmail?: string,
+    tags?: Tags
+  ): Promise<string> {
     const combinedTags = {...this.tags, ...tags};
-    Sentry.captureEvent({
-      message: userFeedback,
-      user: {email: userEmail},
+    return Sentry.captureFeedback({
+      message: message,
+      email: userEmail,
       tags: {
         category: feedbackCategory,
-        isFeedback: Boolean(userFeedback),
         ...combinedTags,
       },
-    });
-    Sentry.configureScope(scope => {
-      scope.setUser({email: userEmail || ''});
-      if (combinedTags) {
-        scope.setTags(combinedTags);
-      }
-      scope.setTag('category', feedbackCategory);
-    });
-    Sentry.captureMessage(userFeedback);
-    Sentry.configureScope(scope => {
-      scope.clear(); // Reset the user context, don't cache the email
     });
   }
 
@@ -57,22 +63,27 @@ export class SentryErrorReporter implements OutlineErrorReporter {
     // Chrome is the only browser that supports the unhandledrejection event.
     // This is fine for Android, but will not work in iOS.
     const unhandledRejection = 'unhandledrejection';
-    window.addEventListener(unhandledRejection, (event: PromiseRejectionEvent) => {
-      const reason = event.reason;
-      const msg = reason.stack ? reason.stack : reason;
-      Sentry.addBreadcrumb({message: msg, category: unhandledRejection});
-    });
+    window.addEventListener(
+      unhandledRejection,
+      (event: PromiseRejectionEvent) => {
+        const reason = event.reason;
+        const msg = reason.stack ? reason.stack : reason;
+        Sentry.addBreadcrumb({message: msg, category: unhandledRejection});
+      }
+    );
   }
 }
 
 // Returns a list of Sentry browser integrations that maintains the default integrations,
 // but replaces the Breadcrumbs integration with a custom one that only collects console statements.
 // See https://docs.sentry.io/platforms/javascript/configuration/integrations/default/
-export function getSentryBrowserIntegrations(defaultIntegrations: SentryIntegration[]): SentryIntegration[] {
+export function getSentryBrowserIntegrations(
+  defaultIntegrations: Integration[]
+): Integration[] {
   const integrations = defaultIntegrations.filter(integration => {
     return integration.name !== 'Breadcrumbs';
   });
-  const breadcrumbsIntegration = new Sentry.Integrations.Breadcrumbs({
+  const breadcrumbsIntegration = Sentry.breadcrumbsIntegration({
     console: true,
     dom: false,
     fetch: false,

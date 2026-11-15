@@ -21,7 +21,6 @@ import * as url from 'url';
 
 import * as net from '@outline/infrastructure/net';
 import * as Sentry from '@sentry/electron/main';
-import autoLaunch = require('auto-launch'); // eslint-disable-line @typescript-eslint/no-require-imports
 import {
   app,
   BrowserWindow,
@@ -58,7 +57,14 @@ declare const APP_VERSION: string;
 const debugMode = process.env.OUTLINE_DEBUG === 'true';
 
 const IS_LINUX = os.platform() === 'linux';
-const USE_MODERN_ROUTING = IS_LINUX && !process.env.APPIMAGE;
+const IS_WINDOWS = os.platform() === 'win32';
+
+if (IS_LINUX) {
+  // GPU rendering freezes the UI on some Linux systems (buttons never paint on
+  // the first-run screen): https://github.com/OutlineFoundation/outline-apps/issues/2794
+  // Must be set before the app's "ready" event.
+  app.commandLine.appendSwitch('disable-gpu');
+}
 
 // Used for the auto-connect feature. There will be a tunnel in store
 // if the user was connected at shutdown.
@@ -145,6 +151,7 @@ function setupWindow(): void {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
       preload: path.join(__dirname, 'preload.js'),
     },
   });
@@ -203,6 +210,11 @@ function setupWindow(): void {
     event.preventDefault();
     mainWindow.hide();
   });
+
+  mainWindow.on('closed', () => {
+    // Clear the reference so callers can detect that the window is gone.
+    mainWindow = null;
+  });
   if (os.platform() === 'win32') {
     // On Windows we hide the app from the taskbar.
     mainWindow.on('minimize', (event: Event) => {
@@ -224,19 +236,24 @@ function setupWindow(): void {
   // The client is a single page app - loading any other page means the
   // user clicked on one of the Privacy, Terms, etc., links. These should
   // open in the user's browser.
-  mainWindow.webContents.on('will-navigate', (event: Event, url: string) => {
-    try {
-      const parsed: URL = new URL(url);
-      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        shell.openExternal(url);
-      } else {
-        console.warn(`Refusing to open URL with protocol "${parsed.protocol}"`);
+  mainWindow.webContents.on(
+    'will-navigate',
+    (event: Electron.Event, url: string) => {
+      try {
+        const parsed: URL = new URL(url);
+        if (parsed.protocol === 'https:') {
+          shell.openExternal(url);
+        } else {
+          console.warn(
+            `Refusing to open URL with protocol "${parsed.protocol}"`
+          );
+        }
+      } catch (e) {
+        console.warn(`Could not parse URL ${url}:`, e);
       }
-    } catch (e) {
-      console.warn(`Could not parse URL ${url}:`, e);
+      event.preventDefault();
     }
-    event.preventDefault();
-  });
+  );
 }
 
 function updateTray(status: TunnelStatus) {
@@ -311,17 +328,12 @@ function interceptShadowsocksLink(argv: string[]) {
 async function setupAutoLaunch(request: StartRequestJson): Promise<void> {
   try {
     await tunnelStore.save(request);
-    if (IS_LINUX) {
-      if (process.env.APPIMAGE) {
-        const outlineAutoLauncher = new autoLaunch({
-          name: 'OutlineClient',
-          path: process.env.APPIMAGE,
-        });
-        await outlineAutoLauncher.enable();
-      }
-    } else {
+    if (IS_WINDOWS) {
       app.setLoginItemSettings({openAtLogin: true, args: [Options.AUTOSTART]});
     }
+    // TODO(linux): support auto-launch on Debian. First check whether the Go
+    // backend service already restores the tunnel on reboot — if so, no
+    // Electron-side auto-launch hook is needed.
   } catch (e) {
     console.error(`Failed to set up auto-launch: ${e.message}`);
   }
@@ -329,12 +341,7 @@ async function setupAutoLaunch(request: StartRequestJson): Promise<void> {
 
 async function tearDownAutoLaunch() {
   try {
-    if (IS_LINUX) {
-      const outlineAutoLauncher = new autoLaunch({
-        name: 'OutlineClient',
-      });
-      await outlineAutoLauncher.disable();
-    } else {
+    if (IS_WINDOWS) {
       app.setLoginItemSettings({openAtLogin: false});
     }
     await tunnelStore.clear();
@@ -368,7 +375,7 @@ async function createVpnTunnel(
 async function startVpn(request: StartRequestJson, isAutoConnect: boolean) {
   console.debug('startVpn called with request ', JSON.stringify(request));
 
-  if (USE_MODERN_ROUTING) {
+  if (IS_LINUX) {
     await establishVpn(request);
     return;
   }
@@ -411,7 +418,7 @@ async function startVpn(request: StartRequestJson, isAutoConnect: boolean) {
 
 // Invoked by both the stop-proxying event and quit handler.
 async function stopVpn() {
-  if (USE_MODERN_ROUTING) {
+  if (IS_LINUX) {
     await Promise.all([closeVpn(), tearDownAutoLaunch()]);
     return;
   }
@@ -429,7 +436,7 @@ async function stopVpn() {
 function setUiTunnelStatus(status: TunnelStatus, tunnelId: string) {
   // TODO: refactor channel name and namespace to a constant
   const event = 'outline-ipc-proxy-status';
-  if (mainWindow) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(event, tunnelId, status);
   } else {
     console.warn(`received ${event} event but no mainWindow to notify`);
@@ -466,7 +473,7 @@ function main() {
     // TODO(fortuna): Start the app with the window hidden on auto-start?
     setupWindow();
 
-    if (USE_MODERN_ROUTING) {
+    if (IS_LINUX) {
       await onVpnStateChanged(setUiTunnelStatus);
     }
 
@@ -546,8 +553,9 @@ function main() {
           //       this).
           if (currentTunnel) {
             console.log('disconnecting from current server...');
+            const onceDisconnected = currentTunnel.onceDisconnected;
             void currentTunnel.disconnect();
-            await currentTunnel.onceDisconnected;
+            await onceDisconnected;
           }
 
           console.log(`connecting to ${request.name} (${request.id})...`);

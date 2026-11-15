@@ -40,17 +40,12 @@ export class ServerList extends LitElement {
   static styles = [
     css`
       :host {
+        /* Stretched by app-root's page area to the space below the header. */
         display: flex;
         flex-direction: column;
         font-size: 0.9rem;
-        height: 100%;
-        /* Use vh, as % does not work in iOS. |header-height|+|server-margin| = 64px.
-         * Subtract |header-height| to fix iOS padding, and |server-margin| to fix scrolling in Android.
-         */
-        height: -webkit-calc(100vh - 64px);
-        justify-content: center;
         line-height: 1.25rem;
-        margin: auto;
+        margin: 0 auto;
         max-width: 400px;
         width: 100%;
       }
@@ -145,7 +140,7 @@ export class ServerList extends LitElement {
         'breakLine',
         '<br/>',
         'openLink',
-        '<a href=https://s3.amazonaws.com/outline-vpn/get-started/index.html#step-1>',
+        '<a href=https://s3.amazonaws.com/outline-vpn/get-started/#step-1>',
         'openLink2',
         '<a href=https://www.reddit.com/r/outlinevpn/wiki/index/outline_vpn_access_keys/>',
         'closeLink',
@@ -157,7 +152,7 @@ export class ServerList extends LitElement {
         'breakLine',
         '<br/>',
         'openLink',
-        '<a href=https://s3.amazonaws.com/outline-vpn/get-started/index.html#step-1>',
+        '<a href=https://s3.amazonaws.com/outline-vpn/get-started/#step-1>',
         'closeLink',
         '</a>'
       );

@@ -16,7 +16,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import url from 'url';
 
-import {downloadHttpsFile} from '@outline/infrastructure/build/download_file.mjs';
 import {getRootDir} from '@outline/infrastructure/build/get_root_dir.mjs';
 import {runAction} from '@outline/infrastructure/build/run_action.mjs';
 import {spawnStream} from '@outline/infrastructure/build/spawn_stream.mjs';
@@ -25,6 +24,7 @@ import * as dotenv from 'dotenv';
 
 const {cordova} = cordovaLib;
 
+import {buildUniversalApkSet} from '../../build/android_universal_apk.mjs';
 import {getBuildParameters} from '../../build/get_build_parameters.mjs';
 
 const CORDOVA_PLATFORMS = ['android', 'ios', 'macos'];
@@ -141,19 +141,26 @@ async function appleDebug(platform) {
     'build',
     '-configuration',
     'Debug',
+    '-allowProvisioningUpdates',
     'CODE_SIGN_IDENTITY=""',
     'CODE_SIGNING_ALLOWED="NO"'
   );
 }
 
 async function appleRelease(platform) {
+  const teamIdArgs = process.env.DEVELOPMENT_TEAM
+    ? [`DEVELOPMENT_TEAM=${process.env.DEVELOPMENT_TEAM}`]
+    : [];
+
   return spawnStream(
     'xcodebuild',
     'clean',
     ...getXcodeBuildArgs(platform),
     'archive',
     '-configuration',
-    'Release'
+    'Release',
+    '-allowProvisioningUpdates',
+    ...teamIdArgs
   );
 }
 
@@ -178,9 +185,6 @@ async function androidDebug(verbose) {
     },
   });
 }
-
-const JAVA_BUNDLETOOL_VERSION = '1.8.2';
-const JAVA_BUNDLETOOL_RESOURCE_URL = `https://github.com/google/bundletool/releases/download/1.8.2/bundletool-all-${JAVA_BUNDLETOOL_VERSION}.jar`;
 
 async function androidRelease(ksPassword, ksContents, javaPath, verbose) {
   const androidBuildPath = path.resolve(
@@ -213,16 +217,8 @@ async function androidRelease(ksPassword, ksContents, javaPath, verbose) {
     },
   });
 
-  const bundletoolPath = path.resolve(androidBuildPath, 'bundletool.jar');
-  await downloadHttpsFile(JAVA_BUNDLETOOL_RESOURCE_URL, bundletoolPath);
-
-  const outputPath = path.resolve(androidBuildPath, 'Outline.apks');
-  await spawnStream(
-    path.resolve(javaPath, 'bin', 'java'),
-    '-jar',
-    bundletoolPath,
-    'build-apks',
-    `--bundle=${path.resolve(
+  return buildUniversalApkSet({
+    bundlePath: path.resolve(
       androidBuildPath,
       'app',
       'build',
@@ -230,16 +226,12 @@ async function androidRelease(ksPassword, ksContents, javaPath, verbose) {
       'bundle',
       'release',
       'app-release.aab'
-    )}`,
-    `--output=${outputPath}`,
-    '--mode=universal',
-    `--ks=${keystorePath}`,
-    `--ks-pass=pass:${ksPassword}`,
-    '--ks-key-alias=privatekey',
-    `--key-pass=pass:${ksPassword}`
-  );
-
-  return fs.rename(outputPath, path.resolve(androidBuildPath, 'Outline.zip'));
+    ),
+    outputDir: androidBuildPath,
+    keystorePath,
+    ksPassword,
+    javaPath,
+  });
 }
 
 if (import.meta.url === url.pathToFileURL(process.argv[1]).href) {

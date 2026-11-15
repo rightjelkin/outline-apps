@@ -67,6 +67,7 @@ export class RootNavigation extends LitElement {
       will-change: transform;
       visibility: hidden;
       box-shadow: 2px 0 8px rgba(0, 0, 0, 0.2);
+      overflow-y: auto;
     }
 
     md-list {
@@ -105,6 +106,10 @@ export class RootNavigation extends LitElement {
       align-items: center;
       justify-content: center;
       height: 124px;
+      /* Like root-header: where the WebView extends under the status/title
+       * bar (iOS with viewport-fit=cover, Mac Catalyst), grow by the inset so
+       * the logo sits below it. Elsewhere the inset is 0. */
+      padding-top: env(safe-area-inset-top, 0px);
       z-index: 1;
     }
 
@@ -271,9 +276,7 @@ export class RootNavigation extends LitElement {
         </md-list>
         <ul>
           <li>
-            <a
-              href="https://s3.amazonaws.com/outline-vpn/static_downloads/Outline-Privacy-Policy.html"
-            >
+            <a href="https://getoutline.org/policies/privacy">
               ${this.localize('privacy')}
               <md-icon id="open-in-new-icon">open_in_new</md-icon>
             </a>
@@ -285,9 +288,7 @@ export class RootNavigation extends LitElement {
             </a>
           </li>
           <li>
-            <a
-              href="https://s3.amazonaws.com/outline-vpn/static_downloads/Outline-Terms-of-Service.html"
-            >
+            <a href="https://getoutline.org/policies/terms-of-service">
               ${this.localize('terms')}
               <md-icon id="open-in-new-icon">open_in_new</md-icon>
             </a>
