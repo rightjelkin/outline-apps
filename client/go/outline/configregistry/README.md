@@ -99,3 +99,45 @@ To introduce a new network capability (e.g., custom proxy protocol, dialing stra
    ```go
    streamDialers.RegisterSubParser("my_strategy", NewMyStrategyDialerSubParser(streamEndpoints.Parse))
    ```
+
+## Initial writes on the connection to the proxy
+
+The fork supports two optional stream dialers in dynamic access key YAML.
+
+- `split` writes the first `bytes` bytes separately for each new connection. TCP may combine or split these writes on the network.
+- `tlsfrag` splits the first TLS ClientHello record after `bytes` payload bytes. Use it on the connection underneath a WSS endpoint.
+
+Both accept a positive integer from 1 through 16383 and an optional nested `dialer`. The default nested dialer is the platform's TCP dialer.
+
+For example, use the same TCP dialer under the separate TCP and UDP WebSocket endpoints:
+
+```yaml
+transport:
+  $type: tcpudp
+  tcp:
+    $type: shadowsocks
+    cipher: chacha20-ietf-poly1305
+    secret: YOUR_TEST_KEY
+    endpoint:
+      $type: websocket
+      url: wss://edge.example.net:2443/TCP_PATH
+      endpoint: &wss_dial
+        $type: dial
+        address: edge.example.net:2443
+        dialer:
+          $type: tlsfrag
+          bytes: 64
+          dialer:
+            $type: split
+            bytes: 1
+  udp:
+    $type: shadowsocks
+    cipher: chacha20-ietf-poly1305
+    secret: YOUR_TEST_KEY
+    endpoint:
+      $type: websocket
+      url: wss://edge.example.net:2443/UDP_PATH
+      endpoint: *wss_dial
+```
+
+To test one dialer at a time, remove the other wrapper. For native Shadowsocks TCP, put a `dial` endpoint with `split` under the TCP branch and keep the UDP branch as a plain native endpoint. Publish the YAML through a separate, private test `ssconf://` link. Profiles without either dialer continue to use their existing transport.

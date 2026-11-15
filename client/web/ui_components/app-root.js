@@ -18,6 +18,7 @@ import 'element-internals-polyfill';
 import '@material/web/all.js';
 import '@polymer/polymer/polymer-legacy.js';
 import '@polymer/polymer/lib/legacy/polymer.dom.js';
+import '@polymer/polymer/lib/elements/dom-if.js';
 import '@polymer/app-layout/app-drawer/app-drawer.js';
 import '@polymer/app-layout/app-toolbar/app-toolbar.js';
 import '@polymer/app-route/app-location.js';
@@ -374,12 +375,13 @@ export class AppRoot extends mixinBehaviors(
             selected-appearance="[[selectedAppearance]]"
             localize="[[localize]]"
           ></appearance-view>
-          <split-tunneling-view
-            name="split-tunneling"
-            id="splitTunnelingView"
-            localize="[[localize]]"
-            initial-selected-apps="[[allowedApps]]"
-          ></split-tunneling-view>
+          <template is="dom-if" if="[[showSplitTunneling]]">
+            <split-tunneling-view
+              name="split-tunneling"
+              localize="[[localize]]"
+              initial-selected-apps="[[allowedApps]]"
+            ></split-tunneling-view>
+          </template>
         </iron-pages>
       </div>
 

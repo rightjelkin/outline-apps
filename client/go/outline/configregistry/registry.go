@@ -19,8 +19,9 @@ import (
 	"errors"
 	"net"
 
-	"localhost/client/go/configyaml"
 	"golang.getoutline.org/sdk/transport"
+	"golang.getoutline.org/sdk/transport/tlsfrag"
+	"localhost/client/go/configyaml"
 )
 
 // newTypeParser is a wrapper around [configyaml.NewTypeParser] that allows us to centralize the registration
@@ -113,6 +114,8 @@ func NewDefaultTransportProvider(directSD transport.StreamDialer, directPD trans
 	})
 	streamDialers.RegisterSubParser("iptable", NewIPTableStreamDialerSubParser(streamDialers.Parse))
 	streamDialers.RegisterSubParser("shadowsocks", NewShadowsocksStreamDialerSubParser(streamEndpoints.Parse))
+	streamDialers.RegisterSubParser("split", newStreamWriteModifierSubParser(streamDialers.Parse, splitFirstWrite))
+	streamDialers.RegisterSubParser("tlsfrag", newStreamWriteModifierSubParser(streamDialers.Parse, tlsfrag.NewFixedLenStreamDialer))
 
 	// Packet dialers.
 	packetDialers.RegisterSubParser("block", NewBlockDialerSubParser[net.Conn]())

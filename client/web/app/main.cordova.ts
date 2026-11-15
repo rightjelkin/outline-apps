@@ -87,6 +87,10 @@ class CordovaMethodChannel implements MethodChannel {
 
 // This class should only be instantiated after Cordova fires the deviceready event.
 class CordovaPlatform implements OutlinePlatform {
+  supportsAppSelection(): boolean {
+    return cordova.platformId === 'android';
+  }
+
   getVpnApi(): VpnApi | undefined {
     if (hasDeviceSupport) {
       return new CordovaVpnApi();

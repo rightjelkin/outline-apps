@@ -23,6 +23,7 @@ import {OutlineErrorReporter} from '../shared/error_reporter';
 // Provides platform-specific dependencies.
 // TODO(fortuna): pick platform-specific implementations at build time instead.
 export interface OutlinePlatform {
+  supportsAppSelection?(): boolean;
   getVpnApi(): VpnApi | undefined;
 
   getUrlInterceptor(): UrlInterceptor | undefined;

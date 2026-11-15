@@ -134,7 +134,9 @@ export function main(platform: OutlinePlatform) {
         environmentVars,
         platform.getUpdater(),
         platform.getVpnServiceInstaller(),
-        platform.quitApplication
+        platform.quitApplication,
+        window.document,
+        platform.supportsAppSelection?.()
       );
     },
     e => {

@@ -105,7 +105,8 @@ export class App {
     private updater: Updater,
     private installer: VpnInstaller,
     private quitApplication: () => void,
-    document = window.document
+    document = window.document,
+    supportsAppSelection = false
   ) {
     this.localize = this.rootEl.localize.bind(this.rootEl);
 
@@ -204,8 +205,7 @@ export class App {
       );
     }
 
-    // Split tunneling: show only on Android (Cordova).
-    if ('cordova' in window && (window as any).cordova?.platformId === 'android') {
+    if (supportsAppSelection) {
       this.rootEl.showSplitTunneling = true;
       const savedApps = this.settings.get(SettingsKey.ALLOWED_APPS);
       if (savedApps) {
