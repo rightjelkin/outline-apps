@@ -22,7 +22,7 @@ import Tun2socks
 public class SwiftBridge: NSObject {
 
   /** Helper function that we can call from Objective-C. */
-  public static func getTunnelNetworkSettings() -> NEPacketTunnelNetworkSettings {
+  public static func getTunnelNetworkSettings(ruDirect: Bool = false) -> NEPacketTunnelNetworkSettings {
     // The remote address is not required, but needs to be valid, or else you get a
     // "Invalid NETunnelNetworkSettings tunnelRemoteAddress" error.
     let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "::")
@@ -33,6 +33,14 @@ public class SwiftBridge: NSObject {
     ipv4Settings.includedRoutes = [NEIPv4Route.default()]
     ipv4Settings.excludedRoutes = getExcludedIpv4Routes()
     settings.ipv4Settings = ipv4Settings
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+      if ruDirect {
+        // IPv6 has no RU bypass policy. Capture it instead of allowing it onto the physical link.
+        let ipv6Settings = NEIPv6Settings(addresses: ["fd00:10:111:222::1"], networkPrefixLengths: [64])
+        ipv6Settings.includedRoutes = [NEIPv6Route.default()]
+        settings.ipv6Settings = ipv6Settings
+      }
+    #endif
 
     // A "fake" local DNS resolver. Outline will intercept the real resolver at this address.
     // Must align with: client/go/outline/configregistry/outline_dns_intercept.go
@@ -42,8 +50,11 @@ public class SwiftBridge: NSObject {
   }
 
   /** Creates a new Outline Client based on the given transportConfig. */
-  public static func newClient(id: String, transportConfig: String) -> OutlineNewClientResult {
+  public static func newClient(id: String, transportConfig: String, ruDirect: Bool) -> OutlineNewClientResult {
     let clientConfig = OutlineClientConfig()
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+      clientConfig.ruDirect = ruDirect
+    #endif
     do {
       clientConfig.dataDir = try FileManager.default.url(
         for: .applicationSupportDirectory,

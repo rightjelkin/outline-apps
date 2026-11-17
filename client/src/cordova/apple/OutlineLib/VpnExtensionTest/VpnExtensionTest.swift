@@ -39,6 +39,11 @@ final class VpnExtensionTest: XCTestCase {
     XCTAssertEqual(15, settings.ipv4Settings?.excludedRoutes?.count ?? 0)
 
     XCTAssertEqual(["169.254.113.53"], settings.dnsSettings?.servers)
+    XCTAssertNil(settings.ipv6Settings)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+      let directSettings = SwiftBridge.getTunnelNetworkSettings(ruDirect: true)
+      XCTAssertEqual(["::"], directSettings.ipv6Settings?.includedRoutes?.map(\.destinationAddress))
+    #endif
   }
 
 

@@ -392,6 +392,8 @@ export class AppRoot extends mixinBehaviors(
         data-collection-page-url="https://getoutline.org/policies/data-collection"
         show-appearance-view="[[showAppearanceView]]"
         show-split-tunneling="[[showSplitTunneling]]"
+        show-ru-direct="[[showRuDirect]]"
+        ru-direct="[[ruDirect]]"
       ></root-navigation>
 
       <add-access-key-dialog
@@ -617,6 +619,14 @@ export class AppRoot extends mixinBehaviors(
       showSplitTunneling: {
         type: Boolean,
         value: false,
+      },
+      showRuDirect: {
+        type: Boolean,
+        value: false,
+      },
+      ruDirect: {
+        type: Boolean,
+        value: true,
       },
       allowedApps: {
         type: Array,

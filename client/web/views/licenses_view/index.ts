@@ -38,6 +38,14 @@ export class LicensesView extends LitElement {
   `;
 
   render() {
-    return html`<code>${licenses}</code>`;
+    return html`
+      <p>
+        <a href="https://db-ip.com/">IP Geolocation by DB-IP</a>. The offline
+        country list uses Russian IPv4 ranges from DB-IP Lite converted to CIDR
+        prefixes under
+        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+      </p>
+      <code>${licenses}</code>
+    `;
   }
 }

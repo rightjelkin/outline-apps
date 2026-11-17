@@ -18,7 +18,7 @@ import {OperationTimedOut} from '@outline/infrastructure/timeout_promise';
 import {Clipboard} from './clipboard';
 import {EnvironmentVariables} from './environment';
 import * as config from './outline_server_repository/config';
-import {Settings, SettingsKey, Appearance} from './settings';
+import {Settings, SettingsKey, Appearance, ruDirectEnabled} from './settings';
 import {Updater} from './updater';
 import {UrlInterceptor} from './url_interceptor';
 import {VpnInstaller} from './vpn_installer';
@@ -222,6 +222,19 @@ export class App {
             SettingsKey.ALLOWED_APPS,
             JSON.stringify(event.detail.packages)
           );
+        }
+      );
+    }
+
+    if (this.rootEl.platform === 'android' || this.rootEl.platform === 'ios') {
+      this.rootEl.showRuDirect = true;
+      this.rootEl.ruDirect = ruDirectEnabled(this.settings);
+      this.rootEl.addEventListener(
+        'RuDirectChanged',
+        (event: CustomEvent<boolean>) => {
+          this.settings.set(SettingsKey.RU_DIRECT, String(event.detail));
+          this.rootEl.ruDirect = event.detail;
+          this.rootEl.showToast(this.localize('ru-direct-next-connection'));
         }
       );
     }

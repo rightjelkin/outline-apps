@@ -36,6 +36,7 @@ NSString *const kDefaultPathKey = @"defaultPath";
 @property (nonatomic) DDFileLogger *fileLogger;
 @property (nonatomic, nullable) NSString *tunnelId;
 @property (nonatomic, nullable) NSString *transportConfig;
+@property (nonatomic) BOOL ruDirect;
 @property (nonatomic) dispatch_queue_t packetQueue;
 @end
 
@@ -88,6 +89,8 @@ NSString *const kDefaultPathKey = @"defaultPath";
   }
   self.tunnelId = tunnelId;
   self.transportConfig = transportConfig;
+  NSNumber *ruDirect = protocol.providerConfiguration[@"ruDirect"];
+  self.ruDirect = ![ruDirect isKindOfClass:[NSNumber class]] || ruDirect.boolValue;
 
   // startTunnel has 3 cases:
   // - When started from the app, we get options != nil, with no ["is-on-demand"] entry.
@@ -108,7 +111,7 @@ NSString *const kDefaultPathKey = @"defaultPath";
     return startDone([SwiftBridge newOutlineErrorFromPlatformError:deviceErr]);
   }
 
-  [self startRouting:[SwiftBridge getTunnelNetworkSettings]
+  [self startRouting:[SwiftBridge getTunnelNetworkSettingsWithRuDirect:self.ruDirect]
           completion:^(NSError *_Nullable error) {
             if (error != nil) {
               return startDone([SwiftBridge newOutlineErrorFromNsError:error]);
@@ -241,7 +244,7 @@ bool getIpAddressString(const struct sockaddr *sa, char *s, socklen_t maxbytes) 
     return;
   }
   // Nothing changed. Connect the tunnel with the current settings.
-  [self startRouting:[SwiftBridge getTunnelNetworkSettings]
+  [self startRouting:[SwiftBridge getTunnelNetworkSettingsWithRuDirect:self.ruDirect]
          completion:^(NSError *_Nullable error) {
            if (error != nil) {
              [self cancelTunnelWithError:error];
@@ -254,7 +257,9 @@ bool getIpAddressString(const struct sockaddr *sa, char *s, socklen_t maxbytes) 
 }
 
 - (BOOL)write:(NSData *_Nullable)packet n:(long *)n error:(NSError *_Nullable *)error {
-  [self.packetFlow writePackets:@[ packet ] withProtocols:@[ @(AF_INET) ]];
+  const uint8_t *bytes = packet.bytes;
+  int family = packet.length > 0 && (bytes[0] >> 4) == 6 ? AF_INET6 : AF_INET;
+  [self.packetFlow writePackets:@[ packet ] withProtocols:@[ @(family) ]];
   *n = packet.length;
   return YES;
 }
@@ -275,7 +280,9 @@ bool getIpAddressString(const struct sockaddr *sa, char *s, socklen_t maxbytes) 
 }
 
 - (PlaterrorsPlatformError*)connectRemoteDevice:(BOOL)isOnDemand {
-  OutlineNewClientResult* clientResult = [SwiftBridge newClientWithId: self.tunnelId transportConfig:self.transportConfig];
+  OutlineNewClientResult* clientResult = [SwiftBridge newClientWithId:self.tunnelId
+                                                     transportConfig:self.transportConfig
+                                                             ruDirect:self.ruDirect];
   if (clientResult.error != nil) {
     return clientResult.error;
   }

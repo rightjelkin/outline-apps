@@ -11,6 +11,8 @@
   "appearance-page-title": "Appearance",
   "appearance-system": "System",
   "split-tunneling-page-title": "Apps through VPN",
+  "ru-direct-label": "Connect directly to Russian sites",
+  "ru-direct-next-connection": "This setting takes effect the next time you connect from Outline.",
   "split-tunneling-search-placeholder": "Search apps",
   "split-tunneling-hint-none": "No apps selected — all traffic goes through VPN",
   "split-tunneling-hint-selected": "Selected apps go through VPN",

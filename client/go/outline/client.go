@@ -17,19 +17,21 @@ package outline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"os"
 	"path"
 	"runtime"
+	"syscall"
 
+	"github.com/goccy/go-yaml"
+	"golang.getoutline.org/sdk/network/packetrelay"
+	"golang.getoutline.org/sdk/transport"
 	"localhost/client/go/configyaml"
 	"localhost/client/go/outline/configregistry"
 	"localhost/client/go/outline/platerrors"
 	"localhost/client/go/outline/reporting"
-	"golang.getoutline.org/sdk/network/packetrelay"
-	"golang.getoutline.org/sdk/transport"
-	"github.com/goccy/go-yaml"
 )
 
 // Client provides a transparent container for [transport.StreamDialer] and [transport.PacketListener]
@@ -44,6 +46,7 @@ type Client struct {
 	sd            *configregistry.Dialer[transport.StreamConn]
 	pr            *configregistry.PacketRelay
 	reporter      reporting.Reporter
+	ruDirect      *ruRouting
 	sessionCancel context.CancelFunc
 }
 
@@ -68,6 +71,9 @@ func (c *Client) StartSession() error {
 	var sessionCtx context.Context
 	sessionCtx, c.sessionCancel = context.WithCancel(context.Background())
 	c.NotifyNetworkChanged()
+	if c.ruDirect != nil {
+		go c.ruDirect.refresh(sessionCtx)
+	}
 	if c.reporter != nil {
 		go c.reporter.Run(sessionCtx)
 	}
@@ -98,6 +104,31 @@ type NewClientResult struct {
 type ClientConfig struct {
 	DataDir         string
 	TransportParser *configyaml.TypeParser[*configregistry.TransportPair]
+	RuDirect        bool
+	SocketProtector SocketProtector
+}
+
+// SocketProtector exempts outbound sockets from the Android VPN interface.
+type SocketProtector interface {
+	ProtectSocket(fd int) bool
+}
+
+func socketControl(protector SocketProtector) func(string, string, syscall.RawConn) error {
+	if protector == nil {
+		return nil
+	}
+	return func(_, _ string, socket syscall.RawConn) error {
+		var protected bool
+		if err := socket.Control(func(fd uintptr) {
+			protected = protector.ProtectSocket(int(fd))
+		}); err != nil {
+			return err
+		}
+		if !protected {
+			return errors.New("could not exempt socket from VPN")
+		}
+		return nil
+	}
 }
 
 // New creates a new session client. It's used by the native code, so it returns a NewClientResult.
@@ -156,6 +187,18 @@ func (c *ClientConfig) new(keyID string, providerClientConfigText string) (*Clie
 	}
 
 	client := &Client{sd: transportPair.StreamDialer, pr: transportPair.PacketRelay}
+	if clientConfig.RuDirect {
+		control := socketControl(clientConfig.SocketProtector)
+		directSD := &transport.TCPDialer{Dialer: net.Dialer{Control: control, KeepAlive: -1}}
+		directPL := &transport.UDPListener{
+			ListenConfig: net.ListenConfig{Control: control},
+			Address:      "0.0.0.0:0",
+		}
+		client.ruDirect = newRURouting(clientConfig.DataDir, directSD, transportPair)
+		if err := client.ruDirect.wrap(client, directPL); err != nil {
+			return nil, fmt.Errorf("failed to set up RU routing: %w", err)
+		}
+	}
 
 	// TODO: figure out a better way to handle parse calls.
 	if providerClientConfig.Reporter != nil {

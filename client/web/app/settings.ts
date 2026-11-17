@@ -23,6 +23,11 @@ export enum SettingsKey {
   PRIVACY_ACK = 'privacy-ack',
   APPEARANCE = 'appearance',
   ALLOWED_APPS = 'allowed-apps',
+  RU_DIRECT = 'ru-direct',
+}
+
+export function ruDirectEnabled(settings: Settings) {
+  return settings.get(SettingsKey.RU_DIRECT) !== 'false';
 }
 
 // Theme options

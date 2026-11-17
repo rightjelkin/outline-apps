@@ -129,7 +129,8 @@ class OutlinePlugin: CDVPlugin {
         try await OutlineVpn.shared.start(
           tunnelId,
           named: name,
-          withTransport: transportConfig
+          withTransport: transportConfig,
+          ruDirect: command.argument(at: 3) as? Bool ?? true
         )
         #if os(macOS) || targetEnvironment(macCatalyst)
           NotificationCenter.default.post(

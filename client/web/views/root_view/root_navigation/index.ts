@@ -28,6 +28,8 @@ export class RootNavigation extends LitElement {
   @property({type: String}) dataCollectionPageUrl: string;
   @property({type: Boolean}) showAppearanceView: boolean = false;
   @property({type: Boolean}) showSplitTunneling: boolean = false;
+  @property({type: Boolean}) showRuDirect = false;
+  @property({type: Boolean}) ruDirect = true;
 
   static styles = css`
     :host {
@@ -254,6 +256,27 @@ export class RootNavigation extends LitElement {
                   <md-ripple></md-ripple>
                   <md-icon slot="start">apps</md-icon>
                   ${this.localize('split-tunneling-page-title')}
+                </md-list-item>
+              `
+            : nothing}
+          ${this.showRuDirect
+            ? html`
+                <md-list-item>
+                  <md-icon slot="start">public</md-icon>
+                  ${this.localize('ru-direct-label')}
+                  <md-checkbox
+                    slot="end"
+                    aria-label="${this.localize('ru-direct-label')}"
+                    .checked=${this.ruDirect}
+                    @change=${(event: Event) =>
+                      this.dispatchEvent(
+                        new CustomEvent('RuDirectChanged', {
+                          bubbles: true,
+                          composed: true,
+                          detail: (event.target as HTMLInputElement).checked,
+                        })
+                      )}
+                  ></md-checkbox>
                 </md-list-item>
               `
             : nothing}

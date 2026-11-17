@@ -14,11 +14,19 @@
 
 import {InMemoryStorage} from '@outline/infrastructure/memory_storage';
 
-import {Settings, SettingsKey} from './settings';
+import {ruDirectEnabled, Settings, SettingsKey} from './settings';
 
 const FAKE_SETTINGS_KEYS = ['key', 'key1', 'key2'];
 
 describe('Settings', () => {
+  it('enables direct RU traffic by default and persists an opt-out', () => {
+    const storage = new InMemoryStorage();
+    const settings = new Settings(storage);
+    expect(ruDirectEnabled(settings)).toBeTrue();
+    settings.set(SettingsKey.RU_DIRECT, 'false');
+    expect(ruDirectEnabled(new Settings(storage))).toBeFalse();
+  });
+
   it('sets and gets settings', () => {
     const key = 'key';
     const value = 'value';
