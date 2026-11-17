@@ -91,11 +91,50 @@ export async function parseTunnelConfig(
   return JSON.parse(config);
 }
 
+const LOCAL_PROFILE_PREFIX =
+  /^(?:# Outline profile: ([^\r\n]+)\r?\n)?transport:[ \t]*\r?\n/;
+
+/** Parses a pasted tunnel profile using the same parser as a downloaded one. */
+async function parseLocalProfile(
+  text: string,
+  name: string | undefined
+): Promise<StaticServiceConfig> {
+  if (new TextEncoder().encode(text).length > 16 * 1024) {
+    throw new errors.InvalidServiceConfiguration('Local profile is too large.');
+  }
+
+  let parsed: FirstHopAndTunnelConfigJson | null;
+  try {
+    parsed = await parseTunnelConfig(text);
+  } catch {
+    // The parser error may include excerpts of a YAML file containing secrets.
+    throw new errors.InvalidServiceConfiguration('Invalid local YAML profile.');
+  }
+
+  if (parsed?.connectionType !== ConnectionType.TUNNELED) {
+    throw new errors.InvalidServiceConfiguration(
+      'Local profile must describe a tunneled connection.'
+    );
+  }
+  return new StaticServiceConfig(
+    name?.trim() || parsed.firstHop,
+    parsed.firstHop,
+    parsed.client,
+    parsed.connectionType
+  );
+}
+
 export async function parseAccessKey(
   accessKeyText: string
 ): Promise<ServiceConfig> {
+  const text = accessKeyText.trim();
+  const localProfile = LOCAL_PROFILE_PREFIX.exec(text);
+  if (localProfile) {
+    return parseLocalProfile(text, localProfile[1]);
+  }
+
   try {
-    const accessKeyUrl = new URL(accessKeyText.trim());
+    const accessKeyUrl = new URL(text);
 
     // The default service name is extracted from the URL fragment of the access key.
     const name = serviceNameFromAccessKey(accessKeyUrl);

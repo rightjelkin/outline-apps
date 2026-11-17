@@ -56,6 +56,24 @@ describe('parseAccessKey', () => {
     );
   });
 
+  it('accepts pasted YAML as a local profile and keeps its name', async () => {
+    const yaml = '# Outline profile: Lab WSS\ntransport:\n  $type: tcpudp';
+    expect(await config.parseAccessKey(yaml)).toEqual(
+      new config.StaticServiceConfig(
+        'Lab WSS',
+        'first-hop:4321',
+        yaml,
+        config.ConnectionType.TUNNELED
+      )
+    );
+  });
+
+  it('reports invalid local YAML without including its contents', async () => {
+    await expectAsync(
+      config.parseAccessKey('transport:\n  invalid: PRIVATE_VALUE')
+    ).toBeRejectedWithError('Invalid local YAML profile.');
+  });
+
   it('name extraction ignores parameters', async () => {
     const clientConfig = 'ss://anything';
     const accessKey = `${clientConfig}#foo=bar&My%20Server&baz=boo`;
