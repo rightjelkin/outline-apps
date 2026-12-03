@@ -17,7 +17,11 @@
 import {LitElement, html, css, nothing} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
 
-import {AppInfo, getInstalledApps, setAllowedApps} from '../../app/split_tunneling.cordova';
+import {
+  AppInfo,
+  getInstalledApps,
+  setAllowedApps,
+} from '../../app/split_tunneling.cordova';
 
 @customElement('split-tunneling-view')
 export class SplitTunnelingView extends LitElement {
@@ -131,7 +135,11 @@ export class SplitTunnelingView extends LitElement {
             app.label.toLowerCase().includes(query) ||
             app.packageName.toLowerCase().includes(query)
         )
-      : this.apps;
+      : [...this.apps].sort(
+          (a, b) =>
+            Number(this.selectedApps.has(b.packageName)) -
+            Number(this.selectedApps.has(a.packageName))
+        );
 
     return html`
       <div class="search-container">
