@@ -24,10 +24,15 @@ export enum SettingsKey {
   APPEARANCE = 'appearance',
   ALLOWED_APPS = 'allowed-apps',
   RU_DIRECT = 'ru-direct',
+  YAMUX = 'yamux',
 }
 
 export function ruDirectEnabled(settings: Settings) {
   return settings.get(SettingsKey.RU_DIRECT) !== 'false';
+}
+
+export function yamuxEnabled(settings: Settings) {
+  return settings.get(SettingsKey.YAMUX) === 'true';
 }
 
 // Theme options

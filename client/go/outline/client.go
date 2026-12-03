@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	mux "outline-failover/yamux"
 	"path"
 	"runtime"
 	"syscall"
@@ -48,6 +49,7 @@ type Client struct {
 	reporter      reporting.Reporter
 	ruDirect      *ruRouting
 	sessionCancel context.CancelFunc
+	yamux         *mux.Pool
 }
 
 // DialStream implements StreamDialer.DialStream.
@@ -61,6 +63,9 @@ func (c *Client) NewAssociation() (packetrelay.PacketSender, packetrelay.PacketR
 }
 
 func (c *Client) NotifyNetworkChanged() {
+	if c.yamux != nil {
+		c.yamux.Reset()
+	}
 	if c.pr.NotifyNetworkChanged != nil {
 		c.pr.NotifyNetworkChanged()
 	}
@@ -82,7 +87,12 @@ func (c *Client) StartSession() error {
 
 func (c *Client) EndSession() error {
 	slog.Debug("Ending session")
-	c.sessionCancel()
+	if c.sessionCancel != nil {
+		c.sessionCancel()
+	}
+	if c.yamux != nil {
+		c.yamux.Reset()
+	}
 	return nil
 }
 
@@ -105,6 +115,7 @@ type ClientConfig struct {
 	DataDir         string
 	TransportParser *configyaml.TypeParser[*configregistry.TransportPair]
 	RuDirect        bool
+	Yamux           bool
 	SocketProtector SocketProtector
 }
 
@@ -169,7 +180,13 @@ func (c *ClientConfig) new(keyID string, providerClientConfigText string) (*Clie
 		}
 	}
 
-	transportPair, err := clientConfig.TransportParser.Parse(context.Background(), providerClientConfig.Transport)
+	parseCtx := context.Background()
+	var pool *mux.Pool
+	if clientConfig.Yamux {
+		pool = &mux.Pool{}
+		parseCtx = configregistry.WithYamux(parseCtx, pool)
+	}
+	transportPair, err := clientConfig.TransportParser.Parse(parseCtx, providerClientConfig.Transport)
 	if err != nil {
 		if errors.Is(err, errors.ErrUnsupported) {
 			return nil, &platerrors.PlatformError{
@@ -186,7 +203,7 @@ func (c *ClientConfig) new(keyID string, providerClientConfigText string) (*Clie
 		}
 	}
 
-	client := &Client{sd: transportPair.StreamDialer, pr: transportPair.PacketRelay}
+	client := &Client{sd: transportPair.StreamDialer, pr: transportPair.PacketRelay, yamux: pool}
 	if clientConfig.RuDirect {
 		control := socketControl(clientConfig.SocketProtector)
 		directSD := &transport.TCPDialer{Dialer: net.Dialer{Control: control, KeepAlive: -1}}

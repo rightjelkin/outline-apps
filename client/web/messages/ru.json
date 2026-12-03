@@ -10,6 +10,7 @@
   "appearance-page-title": "Тема",
   "appearance-system": "Система",
   "split-tunneling-page-title": "Приложения через VPN",
+  "yamux-label": "Yamux (экспериментальный)",
   "ru-direct-label": "Ру-сегмент напрямую",
   "ru-direct-next-connection": "Настройка применится при следующем подключении из Outline.",
   "split-tunneling-search-placeholder": "Поиск приложений",

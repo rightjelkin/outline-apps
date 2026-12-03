@@ -15,7 +15,7 @@
 import {StartRequestJson, VpnApi, TunnelStatus} from './vpn';
 import * as errors from '../../model/errors';
 import {OUTLINE_PLUGIN_NAME, pluginExec} from '../plugin.cordova';
-import {ruDirectEnabled, Settings} from '../settings';
+import {ruDirectEnabled, yamuxEnabled, Settings} from '../settings';
 
 export class CordovaVpnApi implements VpnApi {
   constructor() {}
@@ -30,7 +30,8 @@ export class CordovaVpnApi implements VpnApi {
       request.id,
       request.name,
       request.client,
-      ruDirectEnabled(new Settings())
+      ruDirectEnabled(new Settings()),
+      yamuxEnabled(new Settings())
     );
   }
 

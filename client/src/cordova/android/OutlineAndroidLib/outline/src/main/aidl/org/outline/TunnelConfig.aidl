@@ -19,4 +19,5 @@ parcelable TunnelConfig {
   String name;
   String transportConfig;
   boolean disableRuDirect;
+  boolean yamux;
 }

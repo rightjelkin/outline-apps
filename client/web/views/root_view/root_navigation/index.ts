@@ -30,6 +30,8 @@ export class RootNavigation extends LitElement {
   @property({type: Boolean}) showSplitTunneling: boolean = false;
   @property({type: Boolean}) showRuDirect = false;
   @property({type: Boolean}) ruDirect = true;
+  @property({type: Boolean}) showYamux = false;
+  @property({type: Boolean}) yamux = false;
 
   static styles = css`
     :host {
@@ -271,6 +273,27 @@ export class RootNavigation extends LitElement {
                     @change=${(event: Event) =>
                       this.dispatchEvent(
                         new CustomEvent('RuDirectChanged', {
+                          bubbles: true,
+                          composed: true,
+                          detail: (event.target as HTMLInputElement).checked,
+                        })
+                      )}
+                  ></md-checkbox>
+                </md-list-item>
+              `
+            : nothing}
+          ${this.showYamux
+            ? html`
+                <md-list-item>
+                  <md-icon slot="start">merge</md-icon>
+                  ${this.localize('yamux-label')}
+                  <md-checkbox
+                    slot="end"
+                    aria-label="${this.localize('yamux-label')}"
+                    .checked=${this.yamux}
+                    @change=${(event: Event) =>
+                      this.dispatchEvent(
+                        new CustomEvent('YamuxChanged', {
                           bubbles: true,
                           composed: true,
                           detail: (event.target as HTMLInputElement).checked,

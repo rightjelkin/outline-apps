@@ -73,6 +73,7 @@ public class VpnTunnelService extends VpnService {
   private static final String NOTIFICATION_CHANNEL_ID = "outline-vpn";
   private static final String TUNNEL_ID_KEY = "id";
   private static final String TUNNEL_CONFIG_KEY = "config";
+  private static final String TUNNEL_YAMUX_KEY = "yamux";
   private static final String TUNNEL_DISABLE_RU_DIRECT_KEY = "disableRuDirect";
   private static final String TUNNEL_SERVER_NAME = "serverName";
 
@@ -252,6 +253,7 @@ public class VpnTunnelService extends VpnService {
     final ClientConfig clientConfig = new ClientConfig();
     clientConfig.setDataDir(this.getFilesDir().getAbsolutePath());
     clientConfig.setRuDirect(!config.disableRuDirect);
+    clientConfig.setYamux(config.yamux);
     clientConfig.setSocketProtector(fd -> protect((int) fd));
     final NewClientResult clientResult = clientConfig.new_(config.id, config.transportConfig);
     if (clientResult.getError() != null) {
@@ -531,6 +533,9 @@ public class VpnTunnelService extends VpnService {
     // Reconnect the remote device with the existing tunnel config.
     final ClientConfig clientConfig = new ClientConfig();
     clientConfig.setDataDir(this.getFilesDir().getAbsolutePath());
+    clientConfig.setRuDirect(!tunnelConfig.disableRuDirect);
+    clientConfig.setYamux(tunnelConfig.yamux);
+    clientConfig.setSocketProtector(fd -> protect((int) fd));
     final NewClientResult clientResult = clientConfig.new_(tunnelConfig.id, tunnelConfig.transportConfig);
     if (clientResult.getError() != null) {
       LOG.log(Level.SEVERE, "Failed to create Outline client during re-establish", clientResult.getError());
@@ -663,6 +668,7 @@ public class VpnTunnelService extends VpnService {
       tunnelConfig.id = tunnel.getString(TUNNEL_ID_KEY);
       tunnelConfig.name = tunnel.getString(TUNNEL_SERVER_NAME);
       tunnelConfig.transportConfig = tunnel.getString(TUNNEL_CONFIG_KEY);
+      tunnelConfig.yamux = tunnel.optBoolean(TUNNEL_YAMUX_KEY, false);
       tunnelConfig.disableRuDirect = tunnel.optBoolean(TUNNEL_DISABLE_RU_DIRECT_KEY, false);
 
       startTunnel(tunnelConfig, true);
@@ -696,7 +702,8 @@ public class VpnTunnelService extends VpnService {
     try {
       tunnel.put(TUNNEL_ID_KEY, config.id).put(
         TUNNEL_CONFIG_KEY, config.transportConfig).put(TUNNEL_SERVER_NAME, config.name)
-        .put(TUNNEL_DISABLE_RU_DIRECT_KEY, config.disableRuDirect);
+        .put(TUNNEL_DISABLE_RU_DIRECT_KEY, config.disableRuDirect)
+        .put(TUNNEL_YAMUX_KEY, config.yamux);
       tunnelStore.save(tunnel);
     } catch (JSONException e) {
       LOG.log(Level.SEVERE, "Failed to store JSON tunnel data", e);

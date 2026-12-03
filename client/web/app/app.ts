@@ -18,7 +18,13 @@ import {OperationTimedOut} from '@outline/infrastructure/timeout_promise';
 import {Clipboard} from './clipboard';
 import {EnvironmentVariables} from './environment';
 import * as config from './outline_server_repository/config';
-import {Settings, SettingsKey, Appearance, ruDirectEnabled} from './settings';
+import {
+  Settings,
+  SettingsKey,
+  Appearance,
+  ruDirectEnabled,
+  yamuxEnabled,
+} from './settings';
 import {Updater} from './updater';
 import {UrlInterceptor} from './url_interceptor';
 import {VpnInstaller} from './vpn_installer';
@@ -234,6 +240,19 @@ export class App {
         (event: CustomEvent<boolean>) => {
           this.settings.set(SettingsKey.RU_DIRECT, String(event.detail));
           this.rootEl.ruDirect = event.detail;
+          this.rootEl.showToast(this.localize('ru-direct-next-connection'));
+        }
+      );
+    }
+
+    if (this.rootEl.platform === 'android') {
+      this.rootEl.showYamux = true;
+      this.rootEl.yamux = yamuxEnabled(this.settings);
+      this.rootEl.addEventListener(
+        'YamuxChanged',
+        (event: CustomEvent<boolean>) => {
+          this.settings.set(SettingsKey.YAMUX, String(event.detail));
+          this.rootEl.yamux = event.detail;
           this.rootEl.showToast(this.localize('ru-direct-next-connection'));
         }
       );

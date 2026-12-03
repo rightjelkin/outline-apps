@@ -14,11 +14,21 @@
 
 import {InMemoryStorage} from '@outline/infrastructure/memory_storage';
 
-import {ruDirectEnabled, Settings, SettingsKey} from './settings';
+import {ruDirectEnabled, yamuxEnabled, Settings, SettingsKey} from './settings';
 
 const FAKE_SETTINGS_KEYS = ['key', 'key1', 'key2'];
 
 describe('Settings', () => {
+  it('disables Yamux by default and persists explicit opt-in', () => {
+    const storage = new InMemoryStorage();
+    const settings = new Settings(storage);
+    expect(yamuxEnabled(settings)).toBeFalse();
+    settings.set(SettingsKey.YAMUX, 'true');
+    expect(yamuxEnabled(new Settings(storage))).toBeTrue();
+    settings.set(SettingsKey.YAMUX, 'false');
+    expect(yamuxEnabled(new Settings(storage))).toBeFalse();
+  });
+
   it('enables direct RU traffic by default and persists an opt-out', () => {
     const storage = new InMemoryStorage();
     const settings = new Settings(storage);

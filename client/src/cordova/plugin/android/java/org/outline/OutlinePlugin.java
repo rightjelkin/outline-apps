@@ -218,7 +218,7 @@ public class OutlinePlugin extends CordovaPlugin {
           final String serverName = args.getString(1);
           final String transportConfig = args.getString(2);
           final boolean ruDirect = args.optBoolean(3, true);
-          sendActionResult(callback, startVpnTunnel(tunnelId, transportConfig, serverName, ruDirect));
+          sendActionResult(callback, startVpnTunnel(tunnelId, transportConfig, serverName, ruDirect, args.optBoolean(4, false)));
         } else if (Action.STOP.is(action)) {
           final String tunnelId = args.getString(0);
           LOG.info(String.format(Locale.ROOT, "Stopping VPN tunnel %s", tunnelId));
@@ -293,7 +293,8 @@ public class OutlinePlugin extends CordovaPlugin {
 
   private DetailedJsonError startVpnTunnel(
       final String tunnelId, final String transportConfig, final String serverName,
-      final boolean ruDirect
+      final boolean ruDirect,
+      final boolean yamux
   ) throws RemoteException {
     LOG.info(String.format(Locale.ROOT, "Starting VPN tunnel %s for server %s", tunnelId, serverName));
     final TunnelConfig tunnelConfig = new TunnelConfig();
@@ -301,6 +302,7 @@ public class OutlinePlugin extends CordovaPlugin {
     tunnelConfig.name = serverName;
     tunnelConfig.transportConfig = transportConfig;
     tunnelConfig.disableRuDirect = !ruDirect;
+    tunnelConfig.yamux = yamux;
     return vpnTunnelService.startTunnel(tunnelConfig);
   }
 

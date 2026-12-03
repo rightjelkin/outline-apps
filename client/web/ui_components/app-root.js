@@ -394,6 +394,8 @@ export class AppRoot extends mixinBehaviors(
         show-split-tunneling="[[showSplitTunneling]]"
         show-ru-direct="[[showRuDirect]]"
         ru-direct="[[ruDirect]]"
+        show-yamux="[[showYamux]]"
+        yamux="[[yamux]]"
       ></root-navigation>
 
       <add-access-key-dialog
@@ -620,6 +622,8 @@ export class AppRoot extends mixinBehaviors(
         type: Boolean,
         value: false,
       },
+      showYamux: {type: Boolean, value: false},
+      yamux: {type: Boolean, value: false},
       showRuDirect: {
         type: Boolean,
         value: false,

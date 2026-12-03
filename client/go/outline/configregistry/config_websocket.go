@@ -20,11 +20,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	mux "outline-failover/yamux"
 
-	"localhost/client/go/configyaml"
-	"localhost/client/go/outline/useragent"
 	"golang.getoutline.org/sdk/transport"
 	"golang.getoutline.org/sdk/x/websocket"
+	"localhost/client/go/configyaml"
+	"localhost/client/go/outline/useragent"
 )
 
 type WebsocketEndpointConfig struct {
@@ -32,14 +33,39 @@ type WebsocketEndpointConfig struct {
 	Endpoint any
 }
 
+type yamuxContextKey struct{}
+
+// WithYamux opts this client into the additive transport without rewriting keys.
+func WithYamux(ctx context.Context, pool *mux.Pool) context.Context {
+	return context.WithValue(ctx, yamuxContextKey{}, pool)
+}
+
 func NewWebsocketStreamEndpointSubParser(parseSE configyaml.ParseFunc[*Endpoint[transport.StreamConn]]) func(ctx context.Context, input map[string]any) (*Endpoint[transport.StreamConn], error) {
 	return func(ctx context.Context, input map[string]any) (*Endpoint[transport.StreamConn], error) {
+		if pool, ok := ctx.Value(yamuxContextKey{}).(*mux.Pool); ok {
+			return parseWebsocketEndpoint(ctx, input, parseSE, func(raw string, se transport.StreamEndpoint, _ ...websocket.Option) (func(context.Context) (transport.StreamConn, error), error) {
+				return func(ctx context.Context) (transport.StreamConn, error) {
+					conn, err := pool.Open(ctx, raw, func(ctx context.Context) (net.Conn, error) { return se.ConnectStream(ctx) }, false)
+					if err != nil {
+						return nil, err
+					}
+					return conn.(transport.StreamConn), nil
+				}, nil
+			})
+		}
 		return parseWebsocketEndpoint(ctx, input, parseSE, websocket.NewStreamEndpoint)
 	}
 }
 
 func NewWebsocketPacketEndpointSubParser(parseSE configyaml.ParseFunc[*Endpoint[transport.StreamConn]]) func(ctx context.Context, input map[string]any) (*Endpoint[net.Conn], error) {
 	return func(ctx context.Context, input map[string]any) (*Endpoint[net.Conn], error) {
+		if pool, ok := ctx.Value(yamuxContextKey{}).(*mux.Pool); ok {
+			return parseWebsocketEndpoint(ctx, input, parseSE, func(raw string, se transport.StreamEndpoint, _ ...websocket.Option) (func(context.Context) (net.Conn, error), error) {
+				return func(ctx context.Context) (net.Conn, error) {
+					return pool.Open(ctx, raw, func(ctx context.Context) (net.Conn, error) { return se.ConnectStream(ctx) }, true)
+				}, nil
+			})
+		}
 		return parseWebsocketEndpoint(ctx, input, parseSE, websocket.NewPacketEndpoint)
 	}
 }

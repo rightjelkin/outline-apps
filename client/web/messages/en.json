@@ -11,6 +11,7 @@
   "appearance-page-title": "Appearance",
   "appearance-system": "System",
   "split-tunneling-page-title": "Apps through VPN",
+  "yamux-label": "Yamux (experimental)",
   "ru-direct-label": "Connect directly to Russian sites",
   "ru-direct-next-connection": "This setting takes effect the next time you connect from Outline.",
   "split-tunneling-search-placeholder": "Search apps",
